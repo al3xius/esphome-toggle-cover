@@ -91,12 +91,15 @@ binary_sensor:
     on_press:
       then:
         - lambda: |-
-            id(${device_id}_state).publish_state("open");
+            // Update state to open only if other endstop is not active
+            if (!id(${device_id}_sw_closed).state){
+              id(${device_id}_state).publish_state("open");
+            }
     on_release:
       then:
         - lambda: |-
-            // Infer closing State. eg. if manually closed
-            if (id(${device_id}_state).state == "open") {
+            // Infer closing State. eg. if manually closed and other endstop is not active
+            if (id(${device_id}_state).state == "open" && !id(${device_id}_sw_closed).state) {
               id(${device_id}_state).publish_state("closing");
             }
 
@@ -116,12 +119,15 @@ binary_sensor:
     on_press:
       then:
         - lambda: |-
-            id(${device_id}_state).publish_state("closed");
+            // Update state to closed only if other endstop is not active
+            if (!id(${device_id}_sw_open).state){
+              id(${device_id}_state).publish_state("closed");
+            }
     on_release:
       then:
         - lambda: |-
-            // Infer opening State. eg. if manually opened
-            if (id(${device_id}_state).state == "closed") {
+            // Infer opening State. eg. if manually opened, dont change state if other endstop is active
+            if (id(${device_id}_state).state == "closed" && !id(${device_id}_sw_open).state) {
               id(${device_id}_state).publish_state("opening");
             }
 
