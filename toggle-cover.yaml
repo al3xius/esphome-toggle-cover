@@ -73,6 +73,7 @@ defaults:
   move_delay: 1000
   move_pause: 1000
   light_delay: 500
+  sync_grace: 60000
 
 binary_sensor:
   # Open Endstop
@@ -284,6 +285,7 @@ button:
 # ----- Basic Cover Logic -----
 cover:
   - platform: feedback
+    id: ${device_id}_cover
     device_id: ${device_id}
     name: "Door"
     device_class: garage
@@ -322,6 +324,8 @@ script:
       cmd: string
     then:
       - lambda: |-
+          id(${device_id}_last_cmd_ms) = millis();
+          
           auto open = id(${device_id}_sw_open).state;
           auto closed = id(${device_id}_sw_closed).state;
           auto state = id(${device_id}_state).state;
@@ -364,7 +368,7 @@ script:
           // Close
           if (cmd == "close") {
             // Starting from endstop
-            if (open || state == "closed") {
+            if (open || state == "open") {
               id(${device_id}_toggle).press();
             }
             // Starting in the middle
@@ -433,3 +437,37 @@ globals:
     type: bool
     restore_value: true
     initial_value: "true"
+  # Store last cmd to override state with real state
+  - id: ${device_id}_last_cmd_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: "0"
+
+
+interval:
+  - interval: 2s
+    then:
+      - lambda: |-
+          // Don't interfere while a command may still be in progress
+          if (millis() - id(${device_id}_last_cmd_ms) < ${sync_grace}) return;
+
+          bool o  = id(${device_id}_sw_open).state;
+          bool cl = id(${device_id}_sw_closed).state;
+          if (o == cl) return;  // between endstops or endstop error: nothing to sync
+
+          const char *target = o ? "open" : "closed";
+          float pos = o ? cover::COVER_OPEN : cover::COVER_CLOSED;
+
+          if (id(${device_id}_state).state != target) {
+            ESP_LOGW("toggle_cover", "Resyncing state to '%s' from endstop", target);
+            id(${device_id}_state).publish_state(target);
+          }
+
+          auto *c = id(${device_id}_cover);
+          if (c->position != pos || c->current_operation != cover::COVER_OPERATION_IDLE) {
+            ESP_LOGW("toggle_cover", "Resyncing cover position from endstop");
+            c->position = pos;
+            c->current_operation = cover::COVER_OPERATION_IDLE;
+            c->publish_state();
+          }
+
